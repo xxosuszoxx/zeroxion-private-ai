@@ -62,6 +62,38 @@ function runPowerShell(script) {
   });
 }
 
+function validateInstallDirectory(targetDir) {
+  if (typeof targetDir !== 'string' || !targetDir.trim()) {
+    throw new Error('Folder instalasi tidak valid.');
+  }
+
+  if (!path.isAbsolute(targetDir)) {
+    throw new Error('Folder instalasi harus menggunakan path absolut.');
+  }
+
+  const resolved = path.resolve(targetDir);
+  const userProfile = path.resolve(os.homedir());
+
+  const normalized = resolved.toLowerCase();
+  const normalizedProfile = userProfile.toLowerCase();
+
+  if (normalized === normalizedProfile) {
+    throw new Error(
+      'Folder instalasi tidak boleh menggunakan folder profil Windows. Gunakan folder default Zeroxion.'
+    );
+  }
+
+  const root = path.parse(resolved).root;
+
+  if (normalized === root.toLowerCase()) {
+    throw new Error(
+      'Tidak boleh menginstal aplikasi langsung ke root drive.'
+    );
+  }
+
+  return resolved;
+}
+
 function copyPayload(payload, targetDir) {
   const fail = (stage, error, extra = '') => {
     const detail = [
@@ -95,9 +127,7 @@ function copyPayload(payload, targetDir) {
       fs.existsSync(targetDir) &&
       !fs.statSync(targetDir).isDirectory()
     ) {
-      throw new Error(
-        'Lokasi instalasi sudah digunakan oleh sebuah file.'
-      );
+      throw new Error('Lokasi instalasi bukan sebuah folder.');
     }
 
     fs.mkdirSync(targetDir, { recursive: true });
@@ -120,11 +150,10 @@ function copyPayload(payload, targetDir) {
         if (fs.existsSync(destination)) {
           const destinationStat = fs.lstatSync(destination);
 
-          const sourceIsDirectory = sourceStat.isDirectory();
-          const destinationIsDirectory =
-            destinationStat.isDirectory();
-
-          if (sourceIsDirectory !== destinationIsDirectory) {
+          if (
+            sourceStat.isDirectory() !==
+            destinationStat.isDirectory()
+          ) {
             fs.rmSync(destination, {
               recursive: true,
               force: true
@@ -185,21 +214,12 @@ ipcMain.handle('zx:choose-folder', async () => {
   return result.canceled ? null : result.filePaths[0];
 });
 
-ipcMain.handle('zx:install', async (_event, targetDir) => {
+ipcMain.handle('zx:install', async (_event, requestedDir) => {
   if (process.platform !== 'win32') {
-    throw new Error(
-      'Installer ini hanya mendukung Windows.'
-    );
+    throw new Error('Installer ini hanya mendukung Windows.');
   }
 
-  if (
-    typeof targetDir !== 'string' ||
-    !path.isAbsolute(targetDir)
-  ) {
-    throw new Error('Folder instalasi tidak valid.');
-  }
-
-  targetDir = path.resolve(targetDir);
+  const targetDir = validateInstallDirectory(requestedDir);
 
   const payload = path.join(
     process.resourcesPath,
@@ -243,6 +263,7 @@ ipcMain.handle('zx:install', async (_event, targetDir) => {
 
   const shortcutScript = `
     $ErrorActionPreference = 'Stop'
+
     $W = New-Object -ComObject WScript.Shell
 
     $S = $W.CreateShortcut(${psQuote(startShortcut)})
@@ -289,11 +310,7 @@ ipcMain.handle('zx:install', async (_event, targetDir) => {
     Remove-Item -LiteralPath $UninstallDir -Recurse -Force
   `;
 
-  fs.writeFileSync(
-    psPath,
-    uninstallScript,
-    'utf8'
-  );
+  fs.writeFileSync(psPath, uninstallScript, 'utf8');
 
   const uninstallCmd =
     `powershell.exe -NoProfile -ExecutionPolicy Bypass -File "${psPath}"`;
