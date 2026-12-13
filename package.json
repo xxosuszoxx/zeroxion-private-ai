@@ -1,6 +1,6 @@
 {
   "name": "zeroxion-private-ai",
-  "version": "5.0.0",
+  "version": "5.1.0",
   "description": "Zeroxion Private AI desktop app",
   "main": "main.js",
   "scripts": {
