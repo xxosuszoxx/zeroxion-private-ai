@@ -1,0 +1,18 @@
+appId: com.zeroxion.privateai
+productName: Zeroxion Private AI
+asar: true
+files:
+  - index.html
+  - main.js
+  - preload.js
+  - package.json
+  - '!installer-app/**'
+  - '!scripts/**'
+  - '!build/**'
+  - '!assets/**'
+directories:
+  output: dist-payload
+win:
+  icon: assets/icon.ico
+  target:
+    - dir
