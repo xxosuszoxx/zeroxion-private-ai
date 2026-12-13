@@ -21,7 +21,6 @@
 !define MUI_FINISHPAGE_TITLE "Zeroxion is ready"
 !define MUI_FINISHPAGE_TEXT "Zeroxion Private AI has been installed successfully.$\r$\n$\r$\nClick Finish to close setup."
 !define MUI_FINISHPAGE_RUN_TEXT "Launch Zeroxion Private AI"
-!define MUI_FINISHPAGE_RUN "$INSTDIR\Zeroxion Private AI.exe"
 !define MUI_UNWELCOMEPAGE_TITLE "Uninstall Zeroxion Private AI"
 !define MUI_UNWELCOMEPAGE_TEXT "This wizard will remove Zeroxion Private AI from this computer.$\r$\n$\r$\nYour local settings and application data are configured to be kept."
 !define MUI_UNCONFIRMPAGE_TEXT_TOP "The following application will be removed from this computer."
