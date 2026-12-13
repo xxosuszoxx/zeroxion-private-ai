@@ -7,7 +7,6 @@
 !define MUI_BGCOLOR "101014"
 !define MUI_TEXTCOLOR "F4F4F6"
 !define MUI_HEADER_TRANSPARENT_TEXT
-!define MUI_HEADERIMAGE_BITMAP "build/installerHeader.bmp"
 !define MUI_WELCOMEFINISHPAGE_BITMAP "build/installerSidebar.bmp"
 !define MUI_UNWELCOMEFINISHPAGE_BITMAP "build/installerSidebar.bmp"
 !define MUI_UNFINISHPAGE_BITMAP "build/installerSidebar.bmp"
