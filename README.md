@@ -1,4 +1,4 @@
-       # zeroxion-private-ai
+ # zeroxion-private-ai
 Zeroxion Private AI is a modern AI assistant designed for Web Desktop and Windows. It features multiple AI models, OpenRouter integration, web search capabilities, chat history management, customizable settings, and in-app update notifications.
 
 Zeroxion Private AI adalah asisten AI modern yang dirancang untuk Web Desktop dan Windows. Dilengkapi dengan berbagai model AI, integrasi OpenRouter, kemampuan pencarian web, pengelolaan riwayat percakapan, pengaturan yang dapat disesuaikan, serta notifikasi pembaruan langsung di dalam aplikasi.
