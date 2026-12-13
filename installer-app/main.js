@@ -15,6 +15,18 @@ function psQuote(value) {
   return `'${String(value).replace(/'/g, "''")}'`;
 }
 
+function getLocalAppData() {
+  const local = process.env.LOCALAPPDATA;
+
+  if (local && path.isAbsolute(local)) return local;
+
+  return path.join(os.homedir(), 'AppData', 'Local');
+}
+
+function getDefaultFolder() {
+  return path.join(getLocalAppData(), 'Programs', PRODUCT);
+}
+
 function createWindow() {
   win = new BrowserWindow({
     width: 760,
@@ -52,51 +64,77 @@ function runPowerShell(script) {
       ],
       { windowsHide: true },
       (err, stdout, stderr) => {
-        if (err) {
-          reject(new Error(stderr || err.message));
-        } else {
-          resolve(stdout.trim());
-        }
+        if (err) reject(new Error(stderr || err.message));
+        else resolve(stdout.trim());
       }
     );
   });
 }
 
-function validateInstallDirectory(targetDir) {
-  if (typeof targetDir !== 'string' || !targetDir.trim()) {
+function validateInstallDirectory(requestedDir) {
+  if (
+    typeof requestedDir !== 'string' ||
+    !requestedDir.trim() ||
+    !path.isAbsolute(requestedDir)
+  ) {
     throw new Error('Folder instalasi tidak valid.');
   }
 
-  if (!path.isAbsolute(targetDir)) {
-    throw new Error('Folder instalasi harus menggunakan path absolut.');
+  const targetDir = path.resolve(requestedDir);
+  const normalized = targetDir.toLowerCase();
+
+  if (normalized === path.resolve(os.homedir()).toLowerCase()) {
+    throw new Error('Jangan instal langsung ke folder profil Windows.');
   }
 
-  const resolved = path.resolve(targetDir);
-  const userProfile = path.resolve(os.homedir());
-
-  const normalized = resolved.toLowerCase();
-  const normalizedProfile = userProfile.toLowerCase();
-
-  if (normalized === normalizedProfile) {
-    throw new Error(
-      'Folder instalasi tidak boleh menggunakan folder profil Windows. Gunakan folder default Zeroxion.'
-    );
+  if (normalized === path.parse(targetDir).root.toLowerCase()) {
+    throw new Error('Tidak boleh instal langsung ke root drive.');
   }
 
-  const root = path.parse(resolved).root;
+  return targetDir;
+}
 
-  if (normalized === root.toLowerCase()) {
-    throw new Error(
-      'Tidak boleh menginstal aplikasi langsung ke root drive.'
-    );
+// Cari payload dengan beberapa lokasi yang mungkin digunakan
+// oleh Electron dan electron-builder portable.
+function findPayload() {
+  const candidates = [
+    path.join(process.resourcesPath, 'payload'),
+    path.join(path.dirname(process.execPath), 'resources', 'payload'),
+    path.join(path.dirname(process.execPath), 'payload'),
+    path.join(__dirname, '..', 'payload')
+  ];
+
+  const checked = [];
+
+  for (const candidate of candidates) {
+    const resolved = path.resolve(candidate);
+    checked.push(resolved);
+
+    try {
+      const exe = path.join(resolved, EXE_NAME);
+
+      if (
+        fs.existsSync(resolved) &&
+        fs.statSync(resolved).isDirectory() &&
+        fs.existsSync(exe) &&
+        fs.statSync(exe).isFile()
+      ) {
+        return resolved;
+      }
+    } catch (_) {
+      // Lanjutkan ke kandidat berikutnya.
+    }
   }
 
-  return resolved;
+  throw new Error(
+    'Payload aplikasi tidak ditemukan.\nLokasi yang diperiksa:\n' +
+    checked.join('\n')
+  );
 }
 
 function copyPayload(payload, targetDir) {
   const fail = (stage, error, extra = '') => {
-    const detail = [
+    throw new Error([
       `Tahap: ${stage}`,
       `Payload: ${payload}`,
       `Tujuan: ${targetDir}`,
@@ -105,54 +143,42 @@ function copyPayload(payload, targetDir) {
       `Kode: ${error.code || 'unknown'}`,
       `Path: ${error.path || 'unknown'}`,
       `Syscall: ${error.syscall || 'unknown'}`
-    ].filter(Boolean).join('\n');
-
-    throw new Error(detail);
+    ].filter(Boolean).join('\n'));
   };
 
   try {
     if (!fs.existsSync(payload)) {
-      throw new Error(`Payload tidak ditemukan: ${payload}`);
+      throw new Error('Folder payload tidak ditemukan.');
     }
 
-    if (!fs.statSync(payload).isDirectory()) {
-      throw new Error('Payload bukan sebuah folder.');
+    const sourceExe = path.join(payload, EXE_NAME);
+
+    if (!fs.existsSync(sourceExe)) {
+      throw new Error(`File ${EXE_NAME} tidak ditemukan.`);
     }
 
-    if (!fs.existsSync(path.join(payload, EXE_NAME))) {
-      throw new Error(`File ${EXE_NAME} tidak ditemukan di payload.`);
-    }
-
-    if (
-      fs.existsSync(targetDir) &&
-      !fs.statSync(targetDir).isDirectory()
-    ) {
-      throw new Error('Lokasi instalasi bukan sebuah folder.');
+    if (!fs.statSync(sourceExe).isFile()) {
+      throw new Error('File aplikasi bukan file biasa.');
     }
 
     fs.mkdirSync(targetDir, { recursive: true });
 
-    let entries;
-
-    try {
-      entries = fs.readdirSync(payload);
-    } catch (error) {
-      fail('Membaca isi payload', error);
-    }
-
-    for (const entry of entries) {
+    for (const entry of fs.readdirSync(payload)) {
       const source = path.join(payload, entry);
       const destination = path.join(targetDir, entry);
 
       try {
         const sourceStat = fs.lstatSync(source);
 
+        if (sourceStat.isSymbolicLink()) {
+          throw new Error(`Symbolic link tidak didukung: ${entry}`);
+        }
+
         if (fs.existsSync(destination)) {
           const destinationStat = fs.lstatSync(destination);
 
           if (
-            sourceStat.isDirectory() !==
-            destinationStat.isDirectory()
+            sourceStat.isDirectory() !== destinationStat.isDirectory()
           ) {
             fs.rmSync(destination, {
               recursive: true,
@@ -165,7 +191,7 @@ function copyPayload(payload, targetDir) {
           recursive: true,
           force: true,
           errorOnExist: false,
-          dereference: true
+          dereference: false
         });
       } catch (error) {
         fail(
@@ -179,36 +205,24 @@ function copyPayload(payload, targetDir) {
     const installedExe = path.join(targetDir, EXE_NAME);
 
     if (!fs.existsSync(installedExe)) {
-      throw new Error(
-        'Penyalinan selesai, tetapi file aplikasi tidak ditemukan.'
-      );
+      throw new Error('EXE tidak ditemukan setelah penyalinan.');
     }
 
     return installedExe;
   } catch (error) {
-    if (error.message.includes('Tahap:')) {
-      throw error;
-    }
-
+    if (error.message.includes('Tahap:')) throw error;
     fail('Persiapan penyalinan', error);
   }
 }
 
 ipcMain.handle('zx:default-folder', () => {
-  return path.join(
-    app.getPath('localAppData'),
-    'Programs',
-    PRODUCT
-  );
+  return getDefaultFolder();
 });
 
 ipcMain.handle('zx:choose-folder', async () => {
   const result = await dialog.showOpenDialog(win, {
     title: 'Choose installation folder',
-    properties: [
-      'openDirectory',
-      'createDirectory'
-    ]
+    properties: ['openDirectory', 'createDirectory']
   });
 
   return result.canceled ? null : result.filePaths[0];
@@ -221,19 +235,15 @@ ipcMain.handle('zx:install', async (_event, requestedDir) => {
 
   const targetDir = validateInstallDirectory(requestedDir);
 
-  const payload = path.join(
-    process.resourcesPath,
-    'payload'
-  );
+  // Temukan payload sebelum memulai instalasi.
+  const payload = findPayload();
 
   const appExe = copyPayload(payload, targetDir);
 
-  const appData = process.env.APPDATA;
-  const userProfile = os.homedir();
+  const appData = process.env.APPDATA ||
+    path.join(os.homedir(), 'AppData', 'Roaming');
 
-  if (!appData) {
-    throw new Error('Folder APPDATA Windows tidak ditemukan.');
-  }
+  const desktop = path.join(os.homedir(), 'Desktop');
 
   const startMenu = path.join(
     appData,
@@ -243,27 +253,14 @@ ipcMain.handle('zx:install', async (_event, requestedDir) => {
     'Programs'
   );
 
-  const desktop = path.join(
-    userProfile,
-    'Desktop'
-  );
-
   fs.mkdirSync(startMenu, { recursive: true });
   fs.mkdirSync(desktop, { recursive: true });
 
-  const startShortcut = path.join(
-    startMenu,
-    `${PRODUCT}.lnk`
-  );
-
-  const desktopShortcut = path.join(
-    desktop,
-    `${PRODUCT}.lnk`
-  );
+  const startShortcut = path.join(startMenu, `${PRODUCT}.lnk`);
+  const desktopShortcut = path.join(desktop, `${PRODUCT}.lnk`);
 
   const shortcutScript = `
     $ErrorActionPreference = 'Stop'
-
     $W = New-Object -ComObject WScript.Shell
 
     $S = $W.CreateShortcut(${psQuote(startShortcut)})
@@ -280,17 +277,14 @@ ipcMain.handle('zx:install', async (_event, requestedDir) => {
   await runPowerShell(shortcutScript);
 
   const uninstallDir = path.join(
-    app.getPath('localAppData'),
+    getLocalAppData(),
     'Zeroxion',
     'Uninstaller'
   );
 
   fs.mkdirSync(uninstallDir, { recursive: true });
 
-  const psPath = path.join(
-    uninstallDir,
-    'uninstall.ps1'
-  );
+  const psPath = path.join(uninstallDir, 'uninstall.ps1');
 
   const uninstallScript = `
     $ErrorActionPreference = 'SilentlyContinue'
@@ -339,22 +333,14 @@ ipcMain.handle('zx:install', async (_event, requestedDir) => {
 });
 
 ipcMain.handle('zx:launch', async (_event, exe) => {
-  if (
-    typeof exe === 'string' &&
-    fs.existsSync(exe)
-  ) {
+  if (typeof exe === 'string' && fs.existsSync(exe)) {
     const error = await shell.openPath(exe);
-
-    if (error) {
-      throw new Error(error);
-    }
+    if (error) throw new Error(error);
   }
 });
 
 ipcMain.handle('zx:minimize', () => {
-  if (win) {
-    win.minimize();
-  }
+  if (win) win.minimize();
 });
 
 ipcMain.handle('zx:close', () => {
