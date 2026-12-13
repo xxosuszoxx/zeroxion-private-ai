@@ -1,7 +1,9 @@
+
 {
   "name": "zeroxion-private-ai",
   "version": "5.2.0",
   "description": "Zeroxion Private AI desktop app",
+  "author": "Zeroxion",
   "main": "main.js",
   "scripts": {
     "start": "electron .",
@@ -31,6 +33,7 @@
       }
     ],
     "win": {
+      "icon": "assets/icon.ico",
       "target": [
         "nsis"
       ]
@@ -39,6 +42,8 @@
       "oneClick": false,
       "allowToChangeInstallationDirectory": true,
       "include": "build/installer.nsh",
+      "installerIcon": "assets/icon.ico",
+      "uninstallerIcon": "assets/icon.ico",
       "installerSidebar": "build/installerSidebar.bmp",
       "installerHeader": "build/installerHeader.bmp",
       "uninstallerSidebar": "build/installerSidebar.bmp",
