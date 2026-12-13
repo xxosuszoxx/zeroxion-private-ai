@@ -1,6 +1,6 @@
 
 ; ================================================================
-; ZEROXION PRIVATE AI - BRANDED NSIS THEME
+; ZEROXION PRIVATE AI - CUSTOM NSIS INSTALLER
 ; ================================================================
 
 !ifndef MUI_BGCOLOR
@@ -96,23 +96,24 @@
 !define ZX_WHITE "F4F4F6"
 !define ZX_MUTED "B5B5BE"
 
+; ================================================================
+; INSTALLER ONLY
+; ================================================================
+
+!ifndef BUILD_UNINSTALLER
+
 Var ZX_WelcomeTag
 Var ZX_WelcomeTitle
 Var ZX_WelcomeBody
-Var ZX_UnTitle
-Var ZX_UnBody
 
 !macro customWelcomePage
   Page custom ZX_WelcomeCreate ZX_WelcomeLeave
 !macroend
 
-!macro customUnWelcomePage
-  UninstPage custom un.ZX_UnWelcomeCreate un.ZX_UnWelcomeLeave
-!macroend
-
 Function ZX_WelcomeCreate
   nsDialogs::Create 1018
   Pop $0
+
   ${If} $0 == error
     Abort
   ${EndIf}
@@ -149,9 +150,23 @@ FunctionEnd
 Function ZX_WelcomeLeave
 FunctionEnd
 
+; ================================================================
+; UNINSTALLER ONLY
+; ================================================================
+
+!else
+
+Var ZX_UnTitle
+Var ZX_UnBody
+
+!macro customUnWelcomePage
+  UninstPage custom un.ZX_UnWelcomeCreate un.ZX_UnWelcomeLeave
+!macroend
+
 Function un.ZX_UnWelcomeCreate
   nsDialogs::Create 1018
   Pop $0
+
   ${If} $0 == error
     Abort
   ${EndIf}
@@ -187,3 +202,5 @@ FunctionEnd
 
 Function un.ZX_UnWelcomeLeave
 FunctionEnd
+
+!endif
