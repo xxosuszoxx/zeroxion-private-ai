@@ -1,0 +1,45 @@
+{
+  "name": "zeroxion-installer",
+  "version": "1.0.0",
+  "description": "Zeroxion Private AI Windows installer",
+  "author": "Zeroxion",
+  "main": "main.js",
+  "build": {
+    "appId": "com.zeroxion.privateai.installer",
+    "productName": "Zeroxion Setup",
+    "asar": true,
+    "files": [
+      "main.js",
+      "preload.js",
+      "index.html",
+      "package.json",
+      "renderer.js"
+    ],
+    "extraResources": [
+      {
+        "from": "payload",
+        "to": "payload"
+      }
+    ],
+    "win": {
+      "icon": "../assets/icon.ico",
+      "target": [
+        {
+          "target": "portable",
+          "arch": [
+            "x64"
+          ]
+        }
+      ]
+    },
+    "portable": {
+      "artifactName": "Zeroxion_Private_AI_Setup_V${version}.exe"
+    },
+    "directories": {
+      "output": "../dist-installer"
+    }
+  },
+  "devDependencies": {
+    "electron": "^35.7.5"
+  }
+}
