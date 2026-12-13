@@ -42,75 +42,144 @@ function runPowerShell(script) {
   return new Promise((resolve, reject) => {
     execFile(
       'powershell.exe',
-      ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-Command', script],
+      [
+        '-NoProfile',
+        '-NonInteractive',
+        '-ExecutionPolicy',
+        'Bypass',
+        '-Command',
+        script
+      ],
       { windowsHide: true },
       (err, stdout, stderr) => {
-        if (err) reject(new Error(stderr || err.message));
-        else resolve(stdout.trim());
+        if (err) {
+          reject(new Error(stderr || err.message));
+        } else {
+          resolve(stdout.trim());
+        }
       }
     );
   });
 }
 
 function copyPayload(payload, targetDir) {
-  if (!fs.existsSync(payload)) {
-    throw new Error(`Payload tidak ditemukan: ${payload}`);
-  }
+  const fail = (stage, error, extra = '') => {
+    const detail = [
+      `Tahap: ${stage}`,
+      `Payload: ${payload}`,
+      `Tujuan: ${targetDir}`,
+      extra,
+      `Error: ${error.message}`,
+      `Kode: ${error.code || 'unknown'}`,
+      `Path: ${error.path || 'unknown'}`,
+      `Syscall: ${error.syscall || 'unknown'}`
+    ].filter(Boolean).join('\n');
 
-  if (!fs.statSync(payload).isDirectory()) {
-    throw new Error('Payload bukan sebuah folder.');
-  }
+    throw new Error(detail);
+  };
 
-  if (!fs.existsSync(path.join(payload, EXE_NAME))) {
-    throw new Error(`File ${EXE_NAME} tidak ditemukan di payload.`);
-  }
+  try {
+    if (!fs.existsSync(payload)) {
+      throw new Error(`Payload tidak ditemukan: ${payload}`);
+    }
 
-  if (fs.existsSync(targetDir) && !fs.statSync(targetDir).isDirectory()) {
-    throw new Error('Lokasi instalasi sudah digunakan oleh sebuah file. Pilih folder lain.');
-  }
+    if (!fs.statSync(payload).isDirectory()) {
+      throw new Error('Payload bukan sebuah folder.');
+    }
 
-  fs.mkdirSync(targetDir, { recursive: true });
+    if (!fs.existsSync(path.join(payload, EXE_NAME))) {
+      throw new Error(`File ${EXE_NAME} tidak ditemukan di payload.`);
+    }
 
-  const entries = fs.readdirSync(payload);
+    if (
+      fs.existsSync(targetDir) &&
+      !fs.statSync(targetDir).isDirectory()
+    ) {
+      throw new Error(
+        'Lokasi instalasi sudah digunakan oleh sebuah file.'
+      );
+    }
 
-  for (const entry of entries) {
-    const source = path.join(payload, entry);
-    const destination = path.join(targetDir, entry);
+    fs.mkdirSync(targetDir, { recursive: true });
 
-    const sourceIsDirectory = fs.statSync(source).isDirectory();
+    let entries;
 
-    if (fs.existsSync(destination)) {
-      const destinationIsDirectory = fs.statSync(destination).isDirectory();
+    try {
+      entries = fs.readdirSync(payload);
+    } catch (error) {
+      fail('Membaca isi payload', error);
+    }
 
-      if (sourceIsDirectory !== destinationIsDirectory) {
-        fs.rmSync(destination, { recursive: true, force: true });
+    for (const entry of entries) {
+      const source = path.join(payload, entry);
+      const destination = path.join(targetDir, entry);
+
+      try {
+        const sourceStat = fs.lstatSync(source);
+
+        if (fs.existsSync(destination)) {
+          const destinationStat = fs.lstatSync(destination);
+
+          const sourceIsDirectory = sourceStat.isDirectory();
+          const destinationIsDirectory =
+            destinationStat.isDirectory();
+
+          if (sourceIsDirectory !== destinationIsDirectory) {
+            fs.rmSync(destination, {
+              recursive: true,
+              force: true
+            });
+          }
+        }
+
+        fs.cpSync(source, destination, {
+          recursive: true,
+          force: true,
+          errorOnExist: false,
+          dereference: true
+        });
+      } catch (error) {
+        fail(
+          'Menyalin item payload',
+          error,
+          `Item: ${entry}\nSumber: ${source}\nTujuan item: ${destination}`
+        );
       }
     }
 
-    fs.cpSync(source, destination, {
-      recursive: true,
-      force: true,
-      errorOnExist: false
-    });
+    const installedExe = path.join(targetDir, EXE_NAME);
+
+    if (!fs.existsSync(installedExe)) {
+      throw new Error(
+        'Penyalinan selesai, tetapi file aplikasi tidak ditemukan.'
+      );
+    }
+
+    return installedExe;
+  } catch (error) {
+    if (error.message.includes('Tahap:')) {
+      throw error;
+    }
+
+    fail('Persiapan penyalinan', error);
   }
-
-  const installedExe = path.join(targetDir, EXE_NAME);
-
-  if (!fs.existsSync(installedExe)) {
-    throw new Error('Penyalinan selesai, tetapi file aplikasi tidak ditemukan.');
-  }
-
-  return installedExe;
 }
 
 ipcMain.handle('zx:default-folder', () => {
-  return path.join(app.getPath('localAppData'), 'Programs', PRODUCT);
+  return path.join(
+    app.getPath('localAppData'),
+    'Programs',
+    PRODUCT
+  );
 });
 
 ipcMain.handle('zx:choose-folder', async () => {
   const result = await dialog.showOpenDialog(win, {
     title: 'Choose installation folder',
-    properties: ['openDirectory', 'createDirectory']
+    properties: [
+      'openDirectory',
+      'createDirectory'
+    ]
   });
 
   return result.canceled ? null : result.filePaths[0];
@@ -118,20 +187,33 @@ ipcMain.handle('zx:choose-folder', async () => {
 
 ipcMain.handle('zx:install', async (_event, targetDir) => {
   if (process.platform !== 'win32') {
-    throw new Error('Installer ini hanya mendukung Windows.');
+    throw new Error(
+      'Installer ini hanya mendukung Windows.'
+    );
   }
 
-  if (typeof targetDir !== 'string' || !path.isAbsolute(targetDir)) {
+  if (
+    typeof targetDir !== 'string' ||
+    !path.isAbsolute(targetDir)
+  ) {
     throw new Error('Folder instalasi tidak valid.');
   }
 
   targetDir = path.resolve(targetDir);
 
-  const payload = path.join(process.resourcesPath, 'payload');
+  const payload = path.join(
+    process.resourcesPath,
+    'payload'
+  );
+
   const appExe = copyPayload(payload, targetDir);
 
   const appData = process.env.APPDATA;
   const userProfile = os.homedir();
+
+  if (!appData) {
+    throw new Error('Folder APPDATA Windows tidak ditemukan.');
+  }
 
   const startMenu = path.join(
     appData,
@@ -141,15 +223,26 @@ ipcMain.handle('zx:install', async (_event, targetDir) => {
     'Programs'
   );
 
-  const desktop = path.join(userProfile, 'Desktop');
+  const desktop = path.join(
+    userProfile,
+    'Desktop'
+  );
 
   fs.mkdirSync(startMenu, { recursive: true });
   fs.mkdirSync(desktop, { recursive: true });
 
-  const startShortcut = path.join(startMenu, `${PRODUCT}.lnk`);
-  const desktopShortcut = path.join(desktop, `${PRODUCT}.lnk`);
+  const startShortcut = path.join(
+    startMenu,
+    `${PRODUCT}.lnk`
+  );
+
+  const desktopShortcut = path.join(
+    desktop,
+    `${PRODUCT}.lnk`
+  );
 
   const shortcutScript = `
+    $ErrorActionPreference = 'Stop'
     $W = New-Object -ComObject WScript.Shell
 
     $S = $W.CreateShortcut(${psQuote(startShortcut)})
@@ -173,7 +266,10 @@ ipcMain.handle('zx:install', async (_event, targetDir) => {
 
   fs.mkdirSync(uninstallDir, { recursive: true });
 
-  const psPath = path.join(uninstallDir, 'uninstall.ps1');
+  const psPath = path.join(
+    uninstallDir,
+    'uninstall.ps1'
+  );
 
   const uninstallScript = `
     $ErrorActionPreference = 'SilentlyContinue'
@@ -181,21 +277,30 @@ ipcMain.handle('zx:install', async (_event, targetDir) => {
     $Install = ${psQuote(targetDir)}
     $StartShortcut = ${psQuote(startShortcut)}
     $DesktopShortcut = ${psQuote(desktopShortcut)}
+    $UninstallDir = ${psQuote(uninstallDir)}
 
     Remove-Item -LiteralPath $Install -Recurse -Force
     Remove-Item -LiteralPath $StartShortcut -Force
     Remove-Item -LiteralPath $DesktopShortcut -Force
 
     Remove-Item -Path 'HKCU:\\Software\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\ZeroxionPrivateAI' -Recurse -Force
-    Remove-Item -LiteralPath ${psQuote(uninstallDir)} -Recurse -Force
+
+    Start-Sleep -Milliseconds 500
+    Remove-Item -LiteralPath $UninstallDir -Recurse -Force
   `;
 
-  fs.writeFileSync(psPath, uninstallScript, 'utf8');
+  fs.writeFileSync(
+    psPath,
+    uninstallScript,
+    'utf8'
+  );
 
   const uninstallCmd =
     `powershell.exe -NoProfile -ExecutionPolicy Bypass -File "${psPath}"`;
 
   const registryScript = `
+    $ErrorActionPreference = 'Stop'
+
     $Key = 'HKCU:\\Software\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\ZeroxionPrivateAI'
 
     New-Item -Path $Key -Force | Out-Null
@@ -217,14 +322,22 @@ ipcMain.handle('zx:install', async (_event, targetDir) => {
 });
 
 ipcMain.handle('zx:launch', async (_event, exe) => {
-  if (typeof exe === 'string' && fs.existsSync(exe)) {
+  if (
+    typeof exe === 'string' &&
+    fs.existsSync(exe)
+  ) {
     const error = await shell.openPath(exe);
-    if (error) throw new Error(error);
+
+    if (error) {
+      throw new Error(error);
+    }
   }
 });
 
 ipcMain.handle('zx:minimize', () => {
-  if (win) win.minimize();
+  if (win) {
+    win.minimize();
+  }
 });
 
 ipcMain.handle('zx:close', () => {
